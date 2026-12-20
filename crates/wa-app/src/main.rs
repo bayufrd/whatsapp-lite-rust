@@ -64,6 +64,11 @@ struct WaLiteApp {
     show_picker: bool,
     picker_tab_stickers: bool,
     profile_modal_jid: Option<String>,
+    reply_to: Option<ChatMessage>,
+    forward_msg: Option<ChatMessage>,
+    forward_filter: String,
+    hold_start: Option<(String, std::time::Instant)>,
+    bubble_action_msg: Option<ChatMessage>,
     notifications_enabled: bool,
     notify_sound_path: String,
     show_notify_settings: bool,
@@ -253,6 +258,11 @@ impl WaLiteApp {
             show_picker: false,
             picker_tab_stickers: false,
             profile_modal_jid: None,
+            reply_to: None,
+            forward_msg: None,
+            forward_filter: String::new(),
+            hold_start: None,
+            bubble_action_msg: None,
             notifications_enabled,
             notify_sound_path,
             show_notify_settings: false,
@@ -1060,6 +1070,7 @@ impl WaLiteApp {
         let text = self.composer_text.trim().to_string();
         if let Some(img_path) = self.pending_image.take() {
             self.composer_text.clear();
+            self.reply_to = None;
             self.controller.send_image(jid, img_path, text);
             return;
         }
@@ -1067,7 +1078,11 @@ impl WaLiteApp {
             return;
         }
         self.composer_text.clear();
-        self.controller.send_text(jid, text);
+        if let Some(rep) = self.reply_to.take() {
+            self.controller.send_reply(jid, text, rep.id, rep.text);
+        } else {
+            self.controller.send_text(jid, text);
+        }
     }
 }
 
@@ -1315,7 +1330,13 @@ impl eframe::App for WaLiteApp {
 
                             // 2. Scrollable Messages Area (explicitly sized above composer)
                             let has_err = self.status_note.starts_with("Gagal") || self.status_note.starts_with("Belum");
-                            let composer_reserve = if self.pending_image.is_some() { 138.0 } else if has_err { 104.0 } else { 74.0 };
+                            let composer_reserve = if self.pending_image.is_some() {
+                                138.0
+                            } else if self.reply_to.is_some() || has_err {
+                                108.0
+                            } else {
+                                74.0
+                            };
                             let msg_area_h = (ui.available_height() - composer_reserve).max(120.0);
                             let msgs_snapshot = self.messages.clone();
                             egui::Frame::NONE
@@ -1369,7 +1390,7 @@ impl eframe::App for WaLiteApp {
                                                     } else {
                                                         Stroke::new(1.0_f32, HAIRLINE)
                                                     };
-                                                    egui::Frame::NONE
+                                                    let bubble_resp = egui::Frame::NONE
                                                         .fill(bg)
                                                         .stroke(stroke)
                                                         .corner_radius(CornerRadius::same(12))
@@ -1463,7 +1484,55 @@ impl eframe::App for WaLiteApp {
                                                                     });
                                                                 },
                                                             );
-                                                        });
+                                                        })
+                                                        .response
+                                                        .interact(egui::Sense::click());
+                                                    let msg_for_menu = msg.clone();
+                                                    if bubble_resp.is_pointer_button_down_on() {
+                                                        match &self.hold_start {
+                                                            Some((hid, started)) if hid == &msg_for_menu.id => {
+                                                                if started.elapsed() >= std::time::Duration::from_millis(320) {
+                                                                    self.bubble_action_msg = Some(msg_for_menu.clone());
+                                                                    self.hold_start = None;
+                                                                }
+                                                            }
+                                                            _ => {
+                                                                self.hold_start = Some((msg_for_menu.id.clone(), std::time::Instant::now()));
+                                                            }
+                                                        }
+                                                    } else if self.hold_start.as_ref().map(|(id, _)| id == &msg_for_menu.id).unwrap_or(false) {
+                                                        self.hold_start = None;
+                                                    }
+                                                    bubble_resp.context_menu(|ui| {
+                                                        if ui.button("Balas (Reply)").clicked() {
+                                                            self.reply_to = Some(msg_for_menu.clone());
+                                                            ui.close_menu();
+                                                        }
+                                                        if ui.button("Teruskan (Forward)").clicked() {
+                                                            self.forward_msg = Some(msg_for_menu.clone());
+                                                            ui.close_menu();
+                                                        }
+                                                        if ui.button("Salin Teks").clicked() {
+                                                            if let Ok(mut cb) = arboard::Clipboard::new() {
+                                                                let _ = cb.set_text(msg_for_menu.text.clone());
+                                                            }
+                                                            ui.close_menu();
+                                                        }
+                                                        if ui.button("Hapus untuk Saya").clicked() {
+                                                            self.controller.delete_local_message(
+                                                                msg_for_menu.chat_jid.clone(),
+                                                                msg_for_menu.id.clone(),
+                                                            );
+                                                            ui.close_menu();
+                                                        }
+                                                        if msg_for_menu.from_me && ui.button("Tarik Pesan (Unsend)").clicked() {
+                                                            self.controller.revoke_message(
+                                                                msg_for_menu.chat_jid.clone(),
+                                                                msg_for_menu.id.clone(),
+                                                            );
+                                                            ui.close_menu();
+                                                        }
+                                                    });
                                                 },
                                             );
                                             ui.add_space(6.0);
@@ -1481,6 +1550,27 @@ impl eframe::App for WaLiteApp {
                                 egui::Sense::hover(),
                             );
                             ui.painter().rect_filled(cb_rule, 0.0, HAIRLINE);
+
+                            if let Some(rep) = self.reply_to.clone() {
+                                egui::Frame::NONE
+                                    .fill(FIELD_BG)
+                                    .inner_margin(Margin::symmetric(18, 6))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            let preview: String = rep.text.chars().take(65).collect();
+                                            ui.label(
+                                                RichText::new(format!("Membalas {}: {preview}", rep.sender_name))
+                                                    .size(12.0)
+                                                    .color(ACCENT),
+                                            );
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                if quiet_btn(ui, "Batal", SHEET, DANGER, 22.0).clicked() {
+                                                    self.reply_to = None;
+                                                }
+                                            });
+                                        });
+                                    });
+                            }
 
                             if has_err {
                                 egui::Frame::NONE
@@ -1937,6 +2027,98 @@ impl eframe::App for WaLiteApp {
                 });
             if !open {
                 self.show_notify_settings = false;
+            }
+        }
+
+        // Long-press Bubble Action Modal
+        if let Some(bmsg) = self.bubble_action_msg.clone() {
+            let mut open = true;
+            egui::Window::new("Aksi Pesan")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(250.0)
+                .show(ctx, |ui| {
+                    let prev: String = bmsg.text.chars().take(50).collect();
+                    ui.label(RichText::new(prev).size(12.0).color(MUTED));
+                    ui.add_space(6.0);
+                    if quiet_btn(ui, "Balas (Reply)", SHEET, ACCENT, 28.0).clicked() {
+                        self.reply_to = Some(bmsg.clone());
+                        self.bubble_action_msg = None;
+                    }
+                    if quiet_btn(ui, "Teruskan (Forward)", INK, FIELD_BG, 28.0).clicked() {
+                        self.forward_msg = Some(bmsg.clone());
+                        self.bubble_action_msg = None;
+                    }
+                    if quiet_btn(ui, "Salin Teks", INK, FIELD_BG, 28.0).clicked() {
+                        if let Ok(mut cb) = arboard::Clipboard::new() {
+                            let _ = cb.set_text(bmsg.text.clone());
+                        }
+                        self.bubble_action_msg = None;
+                    }
+                    if quiet_btn(ui, "Hapus untuk Saya", INK, FIELD_BG, 28.0).clicked() {
+                        self.controller.delete_local_message(bmsg.chat_jid.clone(), bmsg.id.clone());
+                        self.bubble_action_msg = None;
+                    }
+                    if bmsg.from_me {
+                        if quiet_btn(ui, "Tarik Pesan (Unsend)", SHEET, DANGER, 28.0).clicked() {
+                            self.controller.revoke_message(bmsg.chat_jid.clone(), bmsg.id.clone());
+                            self.bubble_action_msg = None;
+                        }
+                    }
+                });
+            if !open {
+                self.bubble_action_msg = None;
+            }
+        }
+
+        // Forward Message Modal
+        if let Some(fmsg) = self.forward_msg.clone() {
+            let mut open = true;
+            let chats_snap = self.chats.clone();
+            egui::Window::new("Teruskan Pesan ke…")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(320.0)
+                .show(ctx, |ui| {
+                    egui::Frame::NONE
+                        .fill(FIELD_BG)
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(10, 6))
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.forward_filter)
+                                    .frame(false)
+                                    .hint_text("Cari nama atau nomor…")
+                                    .desired_width(f32::INFINITY),
+                            );
+                        });
+                    ui.add_space(6.0);
+                    let q = self.forward_filter.trim().to_ascii_lowercase();
+                    egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                        for c in &chats_snap {
+                            if !q.is_empty() && !c.name.to_ascii_lowercase().contains(&q) {
+                                continue;
+                            }
+                            if ui.button(format!("{}  ({})", c.name, display_jid_fallback(&c.jid))).clicked() {
+                                if !fmsg.media_path.is_empty() && !fmsg.media_path.ends_with(".webp") {
+                                    let cap = if fmsg.text == "[Gambar]" { String::new() } else { fmsg.text.clone() };
+                                    self.controller.send_image(c.jid.clone(), fmsg.media_path.clone(), cap);
+                                } else {
+                                    self.controller.send_text(c.jid.clone(), fmsg.text.clone());
+                                }
+                                self.selected_jid = Some(c.jid.clone());
+                                self.reload_selected_messages();
+                                self.forward_msg = None;
+                                self.forward_filter.clear();
+                                break;
+                            }
+                        }
+                    });
+                });
+            if !open {
+                self.forward_msg = None;
             }
         }
 

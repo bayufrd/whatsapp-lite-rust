@@ -558,6 +558,14 @@ ON CONFLICT(jid) DO UPDATE SET
         self.exec(&sql)
     }
 
+    pub fn mark_message_revoked(&self, id: &str) -> Result<(), StoreError> {
+        let sql = format!(
+            "UPDATE messages SET text = 'Pesan ini telah dihapus', media_path = '' WHERE id = {};",
+            sql_quote(id)
+        );
+        self.exec(&sql)
+    }
+
     pub fn update_message_status(&self, ids: &[String], status: i64) -> Result<(), StoreError> {
         if ids.is_empty() {
             return Ok(());

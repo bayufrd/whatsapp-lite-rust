@@ -22,7 +22,7 @@ use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::{
     AppStateResyncMode, ProfilePictureLookup, ProfilePictureRequest, ProfilePictureTarget,
-    ProfilePictureType, UploadOptions, WAPatchName,
+    ProfilePictureType, RevokeType, UploadOptions, WAPatchName,
 };
 
 #[derive(Debug, Clone)]
@@ -41,8 +41,16 @@ pub enum WaEvent {
 #[derive(Debug, Clone)]
 pub enum WaCommand {
     SendText { chat_jid: String, text: String },
+    SendReply {
+        chat_jid: String,
+        text: String,
+        reply_id: String,
+        reply_text: String,
+    },
     SendImage { chat_jid: String, path: String, caption: String },
     SendSticker { chat_jid: String, path: String },
+    RevokeMessage { chat_jid: String, message_id: String },
+    DeleteLocalMessage { chat_jid: String, message_id: String },
     PinChat { chat_jid: String, pinned: bool },
     ArchiveChat { chat_jid: String, archived: bool },
     StartWithPhone(Option<String>),
@@ -140,6 +148,101 @@ impl WaController {
                                 let _ = ev_tx.send(WaEvent::Error(
                                     "Belum terhubung ke WhatsApp.".into(),
                                 ));
+                            }
+                        }
+                        Ok(WaCommand::SendReply {
+                            chat_jid,
+                            text,
+                            reply_id,
+                            reply_text,
+                        }) => {
+                            if let Some(client) = client_holder.clone() {
+                                let tx_ev = ev_tx.clone();
+                                let dir = data_dir.clone();
+                                tokio::spawn(async move {
+                                    let Ok(jid) = chat_jid.parse::<Jid>() else {
+                                        return;
+                                    };
+                                    let temp_id = format!("pending-{}", Utc::now().timestamp_nanos_opt().unwrap_or(0));
+                                    let display_text = format!("> {reply_text}\n{text}");
+                                    if let Ok(store) = ChatStore::new(dir.clone()) {
+                                        let msg = ChatMessage {
+                                            id: temp_id.clone(),
+                                            chat_jid: chat_jid.clone(),
+                                            sender_name: "Saya".into(),
+                                            text: display_text.clone(),
+                                            timestamp: Utc::now().timestamp(),
+                                            from_me: true,
+                                            media_path: String::new(),
+                                            status: 0,
+                                        };
+                                        let _ = store.insert_message(&msg, None, false);
+                                    }
+                                    let _ = tx_ev.send(WaEvent::NewMessage { chat_jid: chat_jid.clone() });
+
+                                    let mut quoted = wa::Message::default();
+                                    quoted.conversation = Some(reply_text);
+                                    let mut ctx_info = wa::ContextInfo::default();
+                                    ctx_info.stanza_id = Some(reply_id);
+                                    ctx_info.quoted_message = MessageField::some(quoted);
+
+                                    let mut ext = wa::message::ExtendedTextMessage::default();
+                                    ext.text = Some(text);
+                                    ext.context_info = MessageField::some(ctx_info);
+
+                                    let mut msg_proto = wa::Message::default();
+                                    msg_proto.extended_text_message = MessageField::some(ext);
+
+                                    match client.send_message(jid, msg_proto).await {
+                                        Ok(res) => {
+                                            if let Ok(store) = ChatStore::new(dir) {
+                                                let _ = store.delete_message(&temp_id);
+                                                let msg = ChatMessage {
+                                                    id: res.message_id.to_string(),
+                                                    chat_jid: chat_jid.clone(),
+                                                    sender_name: "Saya".into(),
+                                                    text: display_text,
+                                                    timestamp: Utc::now().timestamp(),
+                                                    from_me: true,
+                                                    media_path: String::new(),
+                                                    status: 1,
+                                                };
+                                                let _ = store.insert_message(&msg, None, false);
+                                            }
+                                            let _ = tx_ev.send(WaEvent::NewMessage { chat_jid });
+                                        }
+                                        Err(e) => {
+                                            let _ = tx_ev.send(WaEvent::Error(format!("Gagal balas: {e}")));
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                        Ok(WaCommand::RevokeMessage { chat_jid, message_id }) => {
+                            if let Ok(store) = ChatStore::new(data_dir.clone()) {
+                                let _ = store.mark_message_revoked(&message_id);
+                                let _ = ev_tx.send(WaEvent::NewMessage { chat_jid: chat_jid.clone() });
+                            }
+                            if let Some(client) = client_holder.clone() {
+                                let tx_ev = ev_tx.clone();
+                                tokio::spawn(async move {
+                                    if let Ok(jid) = chat_jid.parse::<Jid>() {
+                                        if let Err(e) = client
+                                            .revoke_message_raw(jid, message_id, RevokeType::Sender)
+                                            .await
+                                        {
+                                            let _ = tx_ev.send(WaEvent::Error(format!(
+                                                "Gagal tarik pesan: {e}"
+                                            )));
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                        Ok(WaCommand::DeleteLocalMessage { chat_jid, message_id }) => {
+                            if let Ok(store) = ChatStore::new(data_dir.clone()) {
+                                let _ = store.delete_message(&message_id);
+                                let _ = ev_tx.send(WaEvent::NewMessage { chat_jid });
                             }
                         }
                         Ok(WaCommand::SendImage {
@@ -441,6 +544,29 @@ impl WaController {
 
     pub fn send_text(&self, chat_jid: String, text: String) {
         let _ = self.cmd_tx.send(WaCommand::SendText { chat_jid, text });
+    }
+
+    pub fn send_reply(&self, chat_jid: String, text: String, reply_id: String, reply_text: String) {
+        let _ = self.cmd_tx.send(WaCommand::SendReply {
+            chat_jid,
+            text,
+            reply_id,
+            reply_text,
+        });
+    }
+
+    pub fn revoke_message(&self, chat_jid: String, message_id: String) {
+        let _ = self.cmd_tx.send(WaCommand::RevokeMessage {
+            chat_jid,
+            message_id,
+        });
+    }
+
+    pub fn delete_local_message(&self, chat_jid: String, message_id: String) {
+        let _ = self.cmd_tx.send(WaCommand::DeleteLocalMessage {
+            chat_jid,
+            message_id,
+        });
     }
 
     pub fn send_image(&self, chat_jid: String, path: String, caption: String) {
