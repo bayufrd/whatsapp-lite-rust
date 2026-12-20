@@ -829,23 +829,30 @@ impl WaLiteApp {
         let chats_snapshot = self.chats.clone();
         let archived_count = chats_snapshot.iter().filter(|c| c.archived).count();
 
-        ui.horizontal(|ui| {
-            let main_bg = if !self.show_archived { ACCENT } else { FIELD_BG };
-            let main_fg = if !self.show_archived { SHEET } else { INK_2 };
-            if quiet_btn(ui, "Chat", main_fg, main_bg, 26.0).clicked() {
-                self.show_archived = false;
-            }
-            let arch_label = if archived_count > 0 {
-                format!("Arsip ({archived_count})")
-            } else {
-                "Arsip".to_string()
-            };
-            let arch_bg = if self.show_archived { ACCENT } else { FIELD_BG };
-            let arch_fg = if self.show_archived { SHEET } else { INK_2 };
-            if quiet_btn(ui, &arch_label, arch_fg, arch_bg, 26.0).clicked() {
-                self.show_archived = true;
-            }
-        });
+        egui::Frame::NONE
+            .fill(FIELD_BG)
+            .corner_radius(CornerRadius::same(9))
+            .stroke(Stroke::new(1.0_f32, HAIRLINE))
+            .inner_margin(Margin::same(3))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let main_bg = if !self.show_archived { SHEET } else { Color32::TRANSPARENT };
+                    let main_fg = if !self.show_archived { INK } else { MUTED };
+                    if quiet_btn(ui, "Chat", main_fg, main_bg, 24.0).clicked() {
+                        self.show_archived = false;
+                    }
+                    let arch_label = if archived_count > 0 {
+                        format!("Arsip ({archived_count})")
+                    } else {
+                        "Arsip".to_string()
+                    };
+                    let arch_bg = if self.show_archived { SHEET } else { Color32::TRANSPARENT };
+                    let arch_fg = if self.show_archived { INK } else { MUTED };
+                    if quiet_btn(ui, &arch_label, arch_fg, arch_bg, 24.0).clicked() {
+                        self.show_archived = true;
+                    }
+                });
+            });
         ui.add_space(6.0);
 
         egui::ScrollArea::vertical()

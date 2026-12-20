@@ -1,39 +1,80 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 
 pub fn paint_chat_mark(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let p = rect.shrink(rect.width() * 0.14);
-    painter.rect_stroke(p, 5.0, Stroke::new(1.6_f32, color), egui::StrokeKind::Inside);
-    let cy = p.center().y;
-    let l = p.left() + p.width() * 0.28;
-    let r = p.right() - p.width() * 0.28;
-    painter.line_segment([Pos2::new(l, cy), Pos2::new(r, cy)], Stroke::new(1.5_f32, color));
-}
-
-pub fn paint_plus(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let stroke = Stroke::new(1.5_f32, color);
     let c = rect.center();
-    let r = rect.width().min(rect.height()) * 0.30;
-    painter.line_segment([Pos2::new(c.x - r, c.y), Pos2::new(c.x + r, c.y)], stroke);
-    painter.line_segment([Pos2::new(c.x, c.y - r), Pos2::new(c.x, c.y + r)], stroke);
-}
-
-pub fn paint_reset(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let stroke = Stroke::new(1.4_f32, color);
-    let c = rect.center();
-    let r = rect.width().min(rect.height()) * 0.33;
-    let steps = 16;
-    let start = -0.35_f32;
-    let sweep = std::f32::consts::TAU * 0.78;
+    let r = rect.width().min(rect.height()) * 0.40;
+    let st = Stroke::new(1.65_f32, color);
+    // Speech bubble circle + tail bottom-left
+    let steps = 20;
+    let start = 2.65_f32;
+    let sweep = std::f32::consts::TAU * 0.84;
     let pts: Vec<Pos2> = (0..=steps)
         .map(|i| {
             let a = start + sweep * (i as f32 / steps as f32);
             Pos2::new(c.x + a.cos() * r, c.y + a.sin() * r)
         })
         .collect();
-    painter.add(egui::Shape::line(pts, stroke));
-    let tip = Pos2::new(c.x + start.cos() * r, c.y + start.sin() * r);
-    painter.line_segment([tip, Pos2::new(tip.x - r * 0.45, tip.y - r * 0.05)], stroke);
-    painter.line_segment([tip, Pos2::new(tip.x - r * 0.08, tip.y - r * 0.48)], stroke);
+    painter.add(egui::Shape::line(pts, st));
+    let tail = Pos2::new(c.x - r * 0.88, c.y + r * 0.86);
+    painter.line_segment([Pos2::new(c.x + start.cos() * r, c.y + start.sin() * r), tail], st);
+    let end_a = start + sweep;
+    painter.line_segment([tail, Pos2::new(c.x + end_a.cos() * r, c.y + end_a.sin() * r)], st);
+    // Inner monogram stroke
+    painter.line_segment(
+        [Pos2::new(c.x - r * 0.34, c.y - r * 0.12), Pos2::new(c.x + r * 0.34, c.y - r * 0.12)],
+        st,
+    );
+    painter.line_segment(
+        [Pos2::new(c.x - r * 0.22, c.y + r * 0.22), Pos2::new(c.x + r * 0.22, c.y + r * 0.22)],
+        st,
+    );
+}
+
+pub fn paint_plus(painter: &egui::Painter, rect: Rect, color: Color32) {
+    // Compose / New Chat icon: rounded pad + diagonal pencil
+    let stroke = Stroke::new(1.45_f32, color);
+    let p = rect.shrink(rect.width() * 0.17);
+    let mid_x = p.center().x;
+    let mid_y = p.center().y;
+    // Open top-right box
+    let box_pts = vec![
+        Pos2::new(mid_x + p.width() * 0.06, p.top()),
+        Pos2::new(p.left() + 2.0, p.top()),
+        Pos2::new(p.left(), p.top() + 2.0),
+        Pos2::new(p.left(), p.bottom() - 2.0),
+        Pos2::new(p.left() + 2.0, p.bottom()),
+        Pos2::new(p.right() - 2.0, p.bottom()),
+        Pos2::new(p.right(), p.bottom() - 2.0),
+        Pos2::new(p.right(), mid_y - p.height() * 0.06),
+    ];
+    painter.add(egui::Shape::line(box_pts, stroke));
+    // Diagonal pencil from top-right into center
+    let tip = Pos2::new(mid_x - p.width() * 0.08, mid_y + p.height() * 0.08);
+    let top_r = Pos2::new(p.right() + 0.5, p.top() - 0.5);
+    painter.line_segment([tip, top_r], Stroke::new(1.65_f32, color));
+}
+
+pub fn paint_reset(painter: &egui::Painter, rect: Rect, color: Color32) {
+    // True Logout icon: left door frame + right-pointing exit arrow
+    let stroke = Stroke::new(1.5_f32, color);
+    let p = rect.shrink(rect.width() * 0.17);
+    let door_x = p.center().x - p.width() * 0.04;
+    let door_pts = vec![
+        Pos2::new(door_x, p.top()),
+        Pos2::new(p.left() + 1.5, p.top()),
+        Pos2::new(p.left(), p.top() + 1.5),
+        Pos2::new(p.left(), p.bottom() - 1.5),
+        Pos2::new(p.left() + 1.5, p.bottom()),
+        Pos2::new(door_x, p.bottom()),
+    ];
+    painter.add(egui::Shape::line(door_pts, stroke));
+    let cy = p.center().y;
+    let ax0 = p.center().x - p.width() * 0.14;
+    let ax1 = p.right();
+    painter.line_segment([Pos2::new(ax0, cy), Pos2::new(ax1, cy)], stroke);
+    let head = p.width() * 0.24;
+    painter.line_segment([Pos2::new(ax1 - head, cy - head), Pos2::new(ax1, cy)], stroke);
+    painter.line_segment([Pos2::new(ax1 - head, cy + head), Pos2::new(ax1, cy)], stroke);
 }
 
 pub fn paint_send(painter: &egui::Painter, rect: Rect, color: Color32) {
@@ -58,12 +99,28 @@ pub fn paint_send(painter: &egui::Painter, rect: Rect, color: Color32) {
 }
 
 pub fn paint_pin(painter: &egui::Painter, rect: Rect, color: Color32) {
+    // Tilted pushpin icon
     let stroke = Stroke::new(1.3_f32, color);
     let c = rect.center();
-    let r = rect.width().min(rect.height()) * 0.34;
-    painter.circle_stroke(Pos2::new(c.x, c.y - r * 0.35), r * 0.55, stroke);
+    let r = rect.width().min(rect.height()) * 0.36;
     painter.line_segment(
-        [Pos2::new(c.x, c.y + r * 0.2), Pos2::new(c.x, c.y + r * 1.15)],
+        [Pos2::new(c.x - r * 0.1, c.y - r * 0.85), Pos2::new(c.x + r * 0.85, c.y + r * 0.1)],
+        stroke,
+    );
+    painter.line_segment(
+        [Pos2::new(c.x - r * 0.45, c.y - r * 0.15), Pos2::new(c.x + r * 0.15, c.y + r * 0.45)],
+        stroke,
+    );
+    painter.line_segment(
+        [Pos2::new(c.x - r * 0.1, c.y - r * 0.65), Pos2::new(c.x - r * 0.35, c.y - r * 0.05)],
+        stroke,
+    );
+    painter.line_segment(
+        [Pos2::new(c.x + r * 0.65, c.y + r * 0.1), Pos2::new(c.x + r * 0.05, c.y + r * 0.35)],
+        stroke,
+    );
+    painter.line_segment(
+        [Pos2::new(c.x - r * 0.15, c.y + r * 0.15), Pos2::new(c.x - r * 0.85, c.y + r * 0.85)],
         stroke,
     );
 }
@@ -170,7 +227,7 @@ pub fn icon_button(
     let bg = if resp.hovered() {
         Color32::from_rgb(0xE2, 0xDE, 0xD4)
     } else {
-        Color32::from_rgb(0xFC, 0xFB, 0xF8)
+        Color32::TRANSPARENT
     };
     let fg = if resp.hovered() {
         Color32::from_rgb(0x1C, 0x1B, 0x18)
