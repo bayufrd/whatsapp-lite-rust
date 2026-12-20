@@ -1315,20 +1315,21 @@ impl eframe::App for WaLiteApp {
 
                             // 2. Scrollable Messages Area (explicitly sized above composer)
                             let has_err = self.status_note.starts_with("Gagal") || self.status_note.starts_with("Belum");
-                            let composer_reserve = if self.pending_image.is_some() { 132.0 } else if has_err { 98.0 } else { 68.0 };
+                            let composer_reserve = if self.pending_image.is_some() { 138.0 } else if has_err { 104.0 } else { 74.0 };
                             let msg_area_h = (ui.available_height() - composer_reserve).max(120.0);
                             let msgs_snapshot = self.messages.clone();
                             egui::Frame::NONE
                                 .fill(SHEET)
-                                .inner_margin(Margin::symmetric(24, 10))
+                                .inner_margin(Margin::symmetric(24, 6))
                                 .show(ui, |ui| {
-                                    let inner_h = (msg_area_h - 20.0).max(80.0);
+                                    let inner_h = (msg_area_h - 14.0).max(80.0);
                                     let scroll = egui::ScrollArea::vertical()
                                         .id_salt(&active_jid)
                                         .max_height(inner_h)
                                         .auto_shrink([false, false])
                                         .stick_to_bottom(true);
                                     scroll.show(ui, |ui| {
+                                        ui.add_space(6.0);
                                         if msgs_snapshot.is_empty() {
                                             ui.add_space(40.0);
                                             ui.vertical_centered(|ui| {
@@ -1413,9 +1414,28 @@ impl eframe::App for WaLiteApp {
                                                                     if !hide_placeholder {
                                                                         ui.scope(|ui| {
                                                                             ui.spacing_mut().interact_size.y = 0.0;
-                                                                            ui.spacing_mut().item_spacing.y = 1.5;
+                                                                            ui.spacing_mut().item_spacing.y = 2.0;
                                                                             for ln in msg.text.lines() {
-                                                                                self.render_rich_line(ui, ctx, ln, INK, 13.5);
+                                                                                let needs_rich = ln.chars().any(is_emoji_start)
+                                                                                    || ln.contains('@')
+                                                                                    || ln.contains('*')
+                                                                                    || ln.contains('_')
+                                                                                    || ln.contains('~')
+                                                                                    || ln.contains('`');
+                                                                                if needs_rich {
+                                                                                    self.render_rich_line(ui, ctx, ln, INK, 13.5);
+                                                                                } else if ln.is_empty() {
+                                                                                    ui.add_space(4.0);
+                                                                                } else {
+                                                                                    ui.add(
+                                                                                        egui::Label::new(
+                                                                                            RichText::new(ln)
+                                                                                                .size(13.5)
+                                                                                                .color(INK),
+                                                                                        )
+                                                                                        .wrap(),
+                                                                                    );
+                                                                                }
                                                                             }
                                                                         });
                                                                     }
@@ -1448,12 +1468,19 @@ impl eframe::App for WaLiteApp {
                                             );
                                             ui.add_space(6.0);
                                         }
+                                        ui.add_space(6.0);
                                         if self.scroll_to_bottom {
                                             ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
                                             self.scroll_to_bottom = false;
                                         }
                                     });
                                 });
+
+                            let (cb_rule, _) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), 1.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().rect_filled(cb_rule, 0.0, HAIRLINE);
 
                             if has_err {
                                 egui::Frame::NONE
