@@ -675,7 +675,7 @@ ON CONFLICT(jid) DO UPDATE SET
 
     pub fn list_messages(&self, chat_jid: &str, limit: usize) -> Result<Vec<ChatMessage>, StoreError> {
         let sql = format!(
-            "SELECT id, chat_jid, sender_name, text, timestamp, from_me, media_path, status FROM messages WHERE chat_jid = {j} ORDER BY timestamp ASC LIMIT {limit};",
+            "SELECT * FROM (SELECT id, chat_jid, sender_name, text, timestamp, from_me, media_path, status FROM messages WHERE chat_jid = {j} ORDER BY timestamp DESC LIMIT {limit}) ORDER BY timestamp ASC;",
             j = sql_quote(chat_jid),
         );
         let raw = self.query_json(&sql)?;
