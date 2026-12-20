@@ -2254,8 +2254,8 @@ fn load_app_icon() -> egui::IconData {
         viewport: egui::ViewportBuilder::default()
             .with_title("wa-lite-rs")
             .with_icon(load_app_icon())
-            .with_inner_size([1080.0, 720.0])
-            .with_min_inner_size([360.0, 460.0]),
+            .with_inner_size([440.0, 740.0])
+            .with_min_inner_size([360.0, 480.0]),
         ..Default::default()
     };
     eframe::run_native(
