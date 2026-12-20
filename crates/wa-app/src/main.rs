@@ -72,6 +72,7 @@ struct WaLiteApp {
     notifications_enabled: bool,
     notify_sound_path: String,
     show_notify_settings: bool,
+    confirm_logout: bool,
     last_notify_at: Option<std::time::Instant>,
     health_written: bool,
     file_tx: Sender<Option<String>>,
@@ -266,6 +267,7 @@ impl WaLiteApp {
             notifications_enabled,
             notify_sound_path,
             show_notify_settings: false,
+            confirm_logout: false,
             last_notify_at: None,
             health_written: false,
             file_tx,
@@ -776,7 +778,7 @@ impl WaLiteApp {
                 )
                 .clicked()
                 {
-                    self.controller.reset_session();
+                    self.confirm_logout = true;
                 }
                 if icons::icon_button(ui, Vec2::splat(28.0), "Chat baru", icons::paint_plus)
                     .clicked()
@@ -2027,6 +2029,36 @@ impl eframe::App for WaLiteApp {
                 });
             if !open {
                 self.show_notify_settings = false;
+            }
+        }
+
+        // Logout Confirmation Modal
+        if self.confirm_logout {
+            let mut open = self.confirm_logout;
+            egui::Window::new("Konfirmasi Logout")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(320.0)
+                .show(ctx, |ui| {
+                    ui.label(
+                        RichText::new("Keluar dari akun WhatsApp dan reset sesi lokal?\nAnda harus scan QR ulang untuk masuk kembali.")
+                            .size(13.0)
+                            .color(INK),
+                    );
+                    ui.add_space(12.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if quiet_btn(ui, "Ya, Logout", SHEET, DANGER, 30.0).clicked() {
+                            self.controller.reset_session();
+                            self.confirm_logout = false;
+                        }
+                        if quiet_btn(ui, "Batal", INK, FIELD_BG, 30.0).clicked() {
+                            self.confirm_logout = false;
+                        }
+                    });
+                });
+            if !open {
+                self.confirm_logout = false;
             }
         }
 
