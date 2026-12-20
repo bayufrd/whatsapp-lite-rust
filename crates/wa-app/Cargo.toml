@@ -1,0 +1,16 @@
+[package]
+name = "wa-app"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "wa-lite-rs"
+path = "src/main.rs"
+
+[dependencies]
+arboard = "3.7.0"
+chrono = { version = "0.4.45", features = ["serde"] }
+eframe = "0.31.1"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+qrcode = "0.14.1"
+wa-core = { path = "../wa-core" }
