@@ -217,6 +217,18 @@ pub fn paint_bell(painter: &egui::Painter, rect: Rect, color: Color32, muted: bo
     }
 }
 
+pub fn paint_paste(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let st = Stroke::new(1.45_f32, color);
+    let p = rect.shrink(rect.width() * 0.16);
+    let body = Rect::from_min_max(Pos2::new(p.left(), p.top() + 3.0), p.max);
+    painter.rect_stroke(body, 2.5, st, egui::StrokeKind::Inside);
+    let clip = Rect::from_center_size(
+        Pos2::new(p.center().x, p.top() + 2.5),
+        Vec2::new(p.width() * 0.44, 4.5),
+    );
+    painter.rect_stroke(clip, 1.5, st, egui::StrokeKind::Inside);
+}
+
 pub fn icon_button(
     ui: &mut egui::Ui,
     size: Vec2,

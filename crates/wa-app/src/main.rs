@@ -564,7 +564,24 @@ impl WaLiteApp {
                 }
             }
         }
-        // Fallback: image file copied in Finder (Cmd+C on a .png/.jpg/.webp file)
+        // Fallback 1: macOS raw PNGf clipboard data (screenshots / browser / preview)
+        let ts = chrono::Utc::now().timestamp_millis();
+        let dest = self.store.media_dir().join(format!("paste_{ts}.png"));
+        let dest_str = dest.to_string_lossy().to_string();
+        let osa_png = format!(
+            "set f to open for access (POSIX file \"{}\") with write permission\nset eof f to 0\nwrite (the clipboard as «class PNGf») to f\nclose access f",
+            dest_str.replace('"', "\\\"")
+        );
+        if let Ok(out) = Command::new("/usr/bin/osascript").args(["-e", &osa_png]).output() {
+            if out.status.success() && dest.exists() {
+                self.pending_image = Some(dest_str);
+                self.status_note = "Gambar siap dikirim".into();
+                return;
+            }
+        }
+        let _ = fs::remove_file(&dest);
+
+        // Fallback 2: image file copied in Finder (Cmd+C on a .png/.jpg/.webp file)
         if let Ok(out) = Command::new("/usr/bin/osascript")
             .args(["-e", "POSIX path of (the clipboard as «class furl»)"])
             .output()
@@ -1110,6 +1127,28 @@ impl eframe::App for WaLiteApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_events();
         ctx.request_repaint_after(std::time::Duration::from_millis(120));
+
+        let dropped_img = ctx.input(|i| {
+            i.raw.dropped_files.iter().find_map(|f| {
+                let p = f.path.as_ref()?;
+                let lower = p.to_string_lossy().to_ascii_lowercase();
+                if lower.ends_with(".png")
+                    || lower.ends_with(".jpg")
+                    || lower.ends_with(".jpeg")
+                    || lower.ends_with(".webp")
+                {
+                    Some(p.to_string_lossy().to_string())
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some(p) = dropped_img {
+            if self.selected_jid.is_some() {
+                self.pending_image = Some(p);
+                self.status_note = "Gambar siap dikirim".into();
+            }
+        }
 
         let paste_triggered = ctx.input(|i| {
             ((i.modifiers.command || i.modifiers.mac_cmd || i.modifiers.ctrl)
@@ -1697,15 +1736,25 @@ impl eframe::App for WaLiteApp {
                                         if icons::icon_button(
                                             ui,
                                             Vec2::splat(36.0),
-                                            "Lampirkan gambar (atau Cmd+V / Ctrl+V)",
+                                            "Lampirkan gambar",
                                             icons::paint_image,
                                         )
                                         .clicked()
                                         {
                                             self.trigger_pick_image();
                                         }
+                                        if icons::icon_button(
+                                            ui,
+                                            Vec2::splat(36.0),
+                                            "Tempel gambar dari clipboard (Cmd+Shift+V)",
+                                            icons::paint_paste,
+                                        )
+                                        .clicked()
+                                        {
+                                            self.try_paste_clipboard_image();
+                                        }
 
-                                        let box_w = (ui.available_width() - 88.0).max(80.0);
+                                        let box_w = (ui.available_width() - 126.0).max(80.0);
                                         let mut enter_pressed = false;
                                         let mut focus_resp = None;
                                         let shift_held = ui.input(|i| i.modifiers.shift);
