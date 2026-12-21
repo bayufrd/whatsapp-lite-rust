@@ -547,24 +547,42 @@ impl WaLiteApp {
     }
 
     fn try_paste_clipboard_image(&mut self) {
-        let Ok(mut cb) = arboard::Clipboard::new() else {
-            return;
-        };
-        let Ok(img_data) = cb.get_image() else {
-            return;
-        };
-        let Some(rgba) = image::RgbaImage::from_raw(
-            img_data.width as u32,
-            img_data.height as u32,
-            img_data.bytes.into_owned(),
-        ) else {
-            return;
-        };
-        let ts = chrono::Utc::now().timestamp_millis();
-        let dest = self.store.media_dir().join(format!("paste_{ts}.png"));
-        if rgba.save(&dest).is_ok() {
-            self.pending_image = Some(dest.to_string_lossy().to_string());
-            self.status_note = "Gambar ditempel dari clipboard".into();
+        if let Ok(mut cb) = arboard::Clipboard::new() {
+            if let Ok(img_data) = cb.get_image() {
+                if let Some(rgba) = image::RgbaImage::from_raw(
+                    img_data.width as u32,
+                    img_data.height as u32,
+                    img_data.bytes.into_owned(),
+                ) {
+                    let ts = chrono::Utc::now().timestamp_millis();
+                    let dest = self.store.media_dir().join(format!("paste_{ts}.png"));
+                    if rgba.save(&dest).is_ok() {
+                        self.pending_image = Some(dest.to_string_lossy().to_string());
+                        self.status_note = "Gambar siap dikirim".into();
+                        return;
+                    }
+                }
+            }
+        }
+        // Fallback: image file copied in Finder (Cmd+C on a .png/.jpg/.webp file)
+        if let Ok(out) = Command::new("/usr/bin/osascript")
+            .args(["-e", "POSIX path of (the clipboard as «class furl»)"])
+            .output()
+        {
+            if out.status.success() {
+                let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let lower = p.to_ascii_lowercase();
+                if !p.is_empty()
+                    && (lower.ends_with(".png")
+                        || lower.ends_with(".jpg")
+                        || lower.ends_with(".jpeg")
+                        || lower.ends_with(".webp"))
+                    && std::path::Path::new(&p).exists()
+                {
+                    self.pending_image = Some(p);
+                    self.status_note = "Gambar siap dikirim".into();
+                }
+            }
         }
     }
 
@@ -1093,6 +1111,17 @@ impl eframe::App for WaLiteApp {
         self.drain_events();
         ctx.request_repaint_after(std::time::Duration::from_millis(120));
 
+        let paste_triggered = ctx.input(|i| {
+            ((i.modifiers.command || i.modifiers.mac_cmd || i.modifiers.ctrl)
+                && i.key_pressed(egui::Key::V))
+                || i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Paste(_)))
+        });
+        if paste_triggered && self.selected_jid.is_some() {
+            self.try_paste_clipboard_image();
+        }
+
         let screen_w = ctx.screen_rect().width();
         let compact = screen_w < 740.0;
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
@@ -1333,7 +1362,7 @@ impl eframe::App for WaLiteApp {
                             // 2. Scrollable Messages Area (explicitly sized above composer)
                             let has_err = self.status_note.starts_with("Gagal") || self.status_note.starts_with("Belum");
                             let composer_reserve = if self.pending_image.is_some() {
-                                138.0
+                                320.0
                             } else if self.reply_to.is_some() || has_err {
                                 108.0
                             } else {
@@ -1589,25 +1618,38 @@ impl eframe::App for WaLiteApp {
                                     });
                             }
 
-                            // 3. Bottom Composer (with Cmd+V / Ctrl+V image paste + attach button)
-                            let paste_pressed = ui.input(|i| {
-                                (i.modifiers.command || i.modifiers.ctrl)
-                                    && i.key_pressed(egui::Key::V)
-                            });
-                            if paste_pressed {
-                                self.try_paste_clipboard_image();
-                            }
-
+                            // 3. Bottom Composer
                             if let Some(pending) = self.pending_image.clone() {
                                 let preview_tex = self.get_or_load_media(ctx, &pending);
                                 egui::Frame::NONE
                                     .fill(FIELD_BG)
-                                    .corner_radius(CornerRadius::same(10))
-                                    .inner_margin(Margin::symmetric(14, 8))
+                                    .stroke(Stroke::new(1.0_f32, HAIRLINE))
+                                    .corner_radius(CornerRadius::same(12))
+                                    .inner_margin(Margin::same(12))
                                     .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
+                                        ui.vertical_centered(|ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new("Preview Gambar")
+                                                        .strong()
+                                                        .size(12.5)
+                                                        .color(INK),
+                                                );
+                                                ui.with_layout(
+                                                    egui::Layout::right_to_left(egui::Align::Center),
+                                                    |ui| {
+                                                        if quiet_btn(ui, "Batal", SHEET, DANGER, 24.0)
+                                                            .clicked()
+                                                        {
+                                                            self.pending_image = None;
+                                                        }
+                                                    },
+                                                );
+                                            });
+                                            ui.add_space(6.0);
                                             if let Some((tid, orig_sz)) = preview_tex {
-                                                let scale = (44.0 / orig_sz.x.max(orig_sz.y)).min(1.0);
+                                                let max_w = (ui.available_width() - 16.0).clamp(160.0, 320.0);
+                                                let scale = (max_w / orig_sz.x).min(220.0 / orig_sz.y).min(1.0);
                                                 let sz = orig_sz * scale;
                                                 let (r, _) = ui.allocate_exact_size(sz, egui::Sense::hover());
                                                 ui.painter().image(
@@ -1617,16 +1659,14 @@ impl eframe::App for WaLiteApp {
                                                     Color32::WHITE,
                                                 );
                                             }
+                                            ui.add_space(4.0);
+                                            let fname = std::path::Path::new(&pending)
+                                                .file_name()
+                                                .and_then(|s| s.to_str())
+                                                .unwrap_or("gambar");
                                             ui.label(
-                                                RichText::new("Gambar siap dikirim (tambah caption di bawah)")
-                                                    .size(12.0)
-                                                    .color(INK_2),
+                                                RichText::new(fname).size(11.0).color(MUTED),
                                             );
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                if quiet_btn(ui, "Batal", SHEET, DANGER, 26.0).clicked() {
-                                                    self.pending_image = None;
-                                                }
-                                            });
                                         });
                                     });
                             }
