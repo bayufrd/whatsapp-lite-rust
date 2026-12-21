@@ -1361,12 +1361,15 @@ impl eframe::App for WaLiteApp {
 
                             // 2. Scrollable Messages Area (explicitly sized above composer)
                             let has_err = self.status_note.starts_with("Gagal") || self.status_note.starts_with("Belum");
+                            let est_lines = self.composer_text.lines().count().max(1)
+                                + (self.composer_text.len() / 48);
+                            let composer_extra = ((est_lines.saturating_sub(1)) as f32 * 17.0).min(88.0);
                             let composer_reserve = if self.pending_image.is_some() {
-                                320.0
+                                320.0 + composer_extra
                             } else if self.reply_to.is_some() || has_err {
-                                108.0
+                                108.0 + composer_extra
                             } else {
-                                74.0
+                                74.0 + composer_extra
                             };
                             let msg_area_h = (ui.available_height() - composer_reserve).max(120.0);
                             let msgs_snapshot = self.messages.clone();
@@ -1705,28 +1708,36 @@ impl eframe::App for WaLiteApp {
                                         let box_w = (ui.available_width() - 88.0).max(80.0);
                                         let mut enter_pressed = false;
                                         let mut focus_resp = None;
+                                        let shift_held = ui.input(|i| i.modifiers.shift);
                                         egui::Frame::NONE
                                             .fill(FIELD_BG)
                                             .corner_radius(CornerRadius::same(10))
                                             .inner_margin(Margin::symmetric(14, 9))
                                             .show(ui, |ui| {
                                                 let hint = if self.pending_image.is_some() {
-                                                    "Tambah caption gambar… (Enter untuk kirim)"
+                                                    "Tambah caption gambar… (Enter kirim, Shift+Enter baris baru)"
                                                 } else {
-                                                    "Tulis pesan atau Cmd+V gambar… (Enter untuk kirim)"
+                                                    "Tulis pesan atau Cmd+V gambar… (Enter kirim, Shift+Enter baris baru)"
                                                 };
-                                                let resp = ui.add(
-                                                    egui::TextEdit::singleline(
-                                                        &mut self.composer_text,
-                                                    )
-                                                    .frame(false)
-                                                    .font(egui::FontId::proportional(13.5))
-                                                    .hint_text(hint)
-                                                    .desired_width(box_w - 28.0),
-                                                );
-                                                enter_pressed = (resp.lost_focus() || resp.has_focus())
-                                                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                                                focus_resp = Some(resp);
+                                                egui::ScrollArea::vertical()
+                                                    .id_salt("composer_scroll")
+                                                    .max_height(110.0)
+                                                    .show(ui, |ui| {
+                                                        let resp = ui.add(
+                                                            egui::TextEdit::multiline(
+                                                                &mut self.composer_text,
+                                                            )
+                                                            .frame(false)
+                                                            .font(egui::FontId::proportional(13.5))
+                                                            .hint_text(hint)
+                                                            .desired_rows(1)
+                                                            .desired_width(box_w - 28.0),
+                                                        );
+                                                        enter_pressed = !shift_held
+                                                            && (resp.lost_focus() || resp.has_focus())
+                                                            && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                                        focus_resp = Some(resp);
+                                                    });
                                             });
 
                                         let (sb_rect, sb_resp) = ui.allocate_exact_size(
