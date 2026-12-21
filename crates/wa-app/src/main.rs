@@ -1593,36 +1593,11 @@ impl eframe::App for WaLiteApp {
                                                     } else if self.hold_start.as_ref().map(|(id, _)| id == &msg_for_menu.id).unwrap_or(false) {
                                                         self.hold_start = None;
                                                     }
-                                                    bubble_resp.context_menu(|ui| {
-                                                        if ui.button("Balas (Reply)").clicked() {
-                                                            self.reply_to = Some(msg_for_menu.clone());
-                                                            ui.close_menu();
-                                                        }
-                                                        if ui.button("Teruskan (Forward)").clicked() {
-                                                            self.forward_msg = Some(msg_for_menu.clone());
-                                                            ui.close_menu();
-                                                        }
-                                                        if ui.button("Salin Teks").clicked() {
-                                                            if let Ok(mut cb) = arboard::Clipboard::new() {
-                                                                let _ = cb.set_text(msg_for_menu.text.clone());
-                                                            }
-                                                            ui.close_menu();
-                                                        }
-                                                        if ui.button("Hapus untuk Saya").clicked() {
-                                                            self.controller.delete_local_message(
-                                                                msg_for_menu.chat_jid.clone(),
-                                                                msg_for_menu.id.clone(),
-                                                            );
-                                                            ui.close_menu();
-                                                        }
-                                                        if msg_for_menu.from_me && ui.button("Tarik Pesan (Unsend)").clicked() {
-                                                            self.controller.revoke_message(
-                                                                msg_for_menu.chat_jid.clone(),
-                                                                msg_for_menu.id.clone(),
-                                                            );
-                                                            ui.close_menu();
-                                                        }
-                                                    });
+                                                    if bubble_resp.hovered()
+                                                        && ui.input(|i| i.pointer.secondary_clicked())
+                                                    {
+                                                        self.bubble_action_msg = Some(msg_for_menu.clone());
+                                                    }
                                                 },
                                             );
                                             ui.add_space(6.0);
@@ -2292,15 +2267,18 @@ impl eframe::App for WaLiteApp {
             } else {
                 None
             };
+            let max_w = (ctx.screen_rect().width() - 36.0).clamp(240.0, 420.0);
             egui::Window::new(&fname)
                 .open(&mut open)
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .collapsible(false)
                 .resizable(false)
-                .default_width(380.0)
+                .fixed_size(Vec2::new(max_w, 0.0))
                 .show(ctx, |ui| {
                     ui.vertical_centered(|ui| {
                         if let Some((tid, orig_sz)) = modal_tex {
-                            let scale = (360.0 / orig_sz.x).min(360.0 / orig_sz.y).min(1.0);
+                            let img_max = (max_w - 24.0).min(360.0);
+                            let scale = (img_max / orig_sz.x).min(img_max / orig_sz.y).min(1.0);
                             let sz = orig_sz * scale;
                             let (r, _) = ui.allocate_exact_size(sz, egui::Sense::hover());
                             ui.painter().image(
