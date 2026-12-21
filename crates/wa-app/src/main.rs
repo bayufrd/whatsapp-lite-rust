@@ -69,6 +69,7 @@ struct WaLiteApp {
     forward_filter: String,
     hold_start: Option<(String, std::time::Instant)>,
     bubble_action_msg: Option<ChatMessage>,
+    media_modal_path: Option<String>,
     notifications_enabled: bool,
     notify_sound_path: String,
     show_notify_settings: bool,
@@ -264,6 +265,7 @@ impl WaLiteApp {
             forward_filter: String::new(),
             hold_start: None,
             bubble_action_msg: None,
+            media_modal_path: None,
             notifications_enabled,
             notify_sound_path,
             show_notify_settings: false,
@@ -1448,8 +1450,12 @@ impl eframe::App for WaLiteApp {
                                             (ui.available_width() * 0.66).clamp(220.0, 520.0)
                                         };
                                         for msg in &msgs_snapshot {
-                                            let media_tex = self.get_or_load_media(ctx, &msg.media_path);
                                             let is_sticker = msg.media_path.ends_with(".webp");
+                                            let media_tex = if is_sticker {
+                                                self.get_or_load_media(ctx, &msg.media_path)
+                                            } else {
+                                                None
+                                            };
                                             let align = if msg.from_me {
                                                 egui::Align::Max
                                             } else {
@@ -1490,30 +1496,31 @@ impl eframe::App for WaLiteApp {
                                                                                 .color(ACCENT),
                                                                         );
                                                                     }
-                                                                    if let Some((tid, orig_sz)) = media_tex {
-                                                                        let max_dim = if is_sticker { 140.0 } else { 240.0 };
-                                                                        let scale = (max_dim / orig_sz.x.max(orig_sz.y)).min(1.0);
-                                                                        let draw_sz = orig_sz * scale;
-                                                                        let (m_rect, _) = ui.allocate_exact_size(draw_sz, egui::Sense::hover());
-                                                                        ui.painter().image(
-                                                                            tid,
-                                                                            m_rect,
-                                                                            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                                                            Color32::WHITE,
-                                                                        );
-                                                                        ui.add_space(4.0);
+                                                                    if is_sticker {
+                                                                        if let Some((tid, orig_sz)) = media_tex {
+                                                                            let scale = (140.0 / orig_sz.x.max(orig_sz.y)).min(1.0);
+                                                                            let draw_sz = orig_sz * scale;
+                                                                            let (m_rect, _) = ui.allocate_exact_size(draw_sz, egui::Sense::hover());
+                                                                            ui.painter().image(
+                                                                                tid,
+                                                                                m_rect,
+                                                                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                                                                Color32::WHITE,
+                                                                            );
+                                                                            ui.add_space(4.0);
+                                                                        }
                                                                     } else if !msg.media_path.is_empty() {
                                                                         let fname = std::path::Path::new(&msg.media_path)
                                                                             .file_name()
                                                                             .and_then(|s| s.to_str())
-                                                                            .unwrap_or("Dokumen");
-                                                                        if quiet_btn(ui, &format!("Buka: {fname}"), SHEET, ACCENT, 26.0).clicked() {
-                                                                            let _ = Command::new("open").arg(&msg.media_path).spawn();
+                                                                            .unwrap_or("File");
+                                                                        if quiet_btn(ui, fname, SHEET, ACCENT, 26.0).clicked() {
+                                                                            self.media_modal_path = Some(msg.media_path.clone());
                                                                         }
                                                                         ui.add_space(4.0);
                                                                     }
-                                                                    let hide_placeholder = media_tex.is_some()
-                                                                        && (msg.text == "[Gambar]" || msg.text == "[Stiker]");
+                                                                    let hide_placeholder = (is_sticker && media_tex.is_some() && msg.text == "[Stiker]")
+                                                                        || (!msg.media_path.is_empty() && (msg.text == "[Gambar]" || msg.text == "[Video]"));
                                                                     if !hide_placeholder {
                                                                         ui.scope(|ui| {
                                                                             ui.spacing_mut().interact_size.y = 0.0;
@@ -2263,6 +2270,63 @@ impl eframe::App for WaLiteApp {
                 });
             if !open {
                 self.forward_msg = None;
+            }
+        }
+
+        // Media Preview Modal (Image / Video / Document + Reveal in Finder)
+        if let Some(mpath) = self.media_modal_path.clone() {
+            let mut open = true;
+            let fname = std::path::Path::new(&mpath)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Media")
+                .to_string();
+            let lower = mpath.to_ascii_lowercase();
+            let is_img = lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg")
+                || lower.ends_with(".png")
+                || lower.ends_with(".webp");
+            let modal_tex = if is_img {
+                self.get_or_load_media(ctx, &mpath)
+            } else {
+                None
+            };
+            egui::Window::new(&fname)
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(380.0)
+                .show(ctx, |ui| {
+                    ui.vertical_centered(|ui| {
+                        if let Some((tid, orig_sz)) = modal_tex {
+                            let scale = (360.0 / orig_sz.x).min(360.0 / orig_sz.y).min(1.0);
+                            let sz = orig_sz * scale;
+                            let (r, _) = ui.allocate_exact_size(sz, egui::Sense::hover());
+                            ui.painter().image(
+                                tid,
+                                r,
+                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                Color32::WHITE,
+                            );
+                            ui.add_space(10.0);
+                        } else {
+                            ui.add_space(8.0);
+                            ui.label(RichText::new(&fname).strong().size(14.0).color(INK));
+                            ui.label(RichText::new(&mpath).size(11.0).color(MUTED));
+                            ui.add_space(12.0);
+                        }
+                        ui.horizontal(|ui| {
+                            if quiet_btn(ui, "Buka File", SHEET, ACCENT, 30.0).clicked() {
+                                let _ = Command::new("open").arg(&mpath).spawn();
+                            }
+                            if quiet_btn(ui, "Buka di Finder", INK, FIELD_BG, 30.0).clicked() {
+                                let _ = Command::new("open").args(["-R", &mpath]).spawn();
+                            }
+                        });
+                    });
+                });
+            if !open {
+                self.media_modal_path = None;
             }
         }
 
