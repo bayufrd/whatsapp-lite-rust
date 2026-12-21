@@ -1083,7 +1083,7 @@ fn spawn_bot_session(
 
                                             let pinned = conv.pinned.unwrap_or(0) as i64;
                                             let mut msgs = Vec::new();
-                                            for hm in conv.messages.iter().rev().take(40).rev() {
+                                            for hm in conv.messages.iter().rev().take(250).rev() {
                                                 if let Some(web_msg) = hm.message.as_option() {
                                                     let Some(key) = web_msg.key.as_option() else {
                                                         continue;
@@ -1147,6 +1147,7 @@ fn spawn_bot_session(
                                                 let _ = cache.set_archived(&jid, true);
                                             }
                                         }
+                                        let _ = cache.merge_lid_duplicate_chats(&cache.session_db_path());
                                         let _ = tx_bg.send(WaEvent::ChatsUpdated);
                                     }
                                 }
@@ -1193,8 +1194,13 @@ fn spawn_bot_session(
                 let _ = client_tx.send(bot.client());
                 let reason = bot.run().await;
                 let _ = ev_tx.send(WaEvent::Error(format!(
-                    "Koneksi WhatsApp berhenti: {reason:?}"
+                    "Koneksi terputus ({reason:?}), mencoba sambung ulang…"
                 )));
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                let is_logged_out = format!("{reason:?}").contains("LoggedOut");
+                if !is_logged_out {
+                    let _ = ev_tx.send(WaEvent::Connecting);
+                }
             }
             Err(e) => {
                 let _ = ev_tx.send(WaEvent::Error(format!("Gagal build sesi WA: {e}")));
@@ -1231,7 +1237,8 @@ async fn download_base_media(
     if let Ok(bytes) = bytes_res {
         if let Ok(st) = ChatStore::new(dir.to_path_buf()) {
             let p = st.media_dir().join(fname);
-            if !p.exists() && fs::write(&p, &bytes).is_ok() {
+            let ok = if p.exists() { true } else { fs::write(&p, &bytes).is_ok() };
+            if ok {
                 let _ = st.set_message_media(msg_id, p.to_string_lossy().as_ref());
                 let _ = tx.send(WaEvent::NewMessage {
                     chat_jid: chat_jid.to_string(),

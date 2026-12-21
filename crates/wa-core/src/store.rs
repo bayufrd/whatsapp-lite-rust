@@ -611,13 +611,14 @@ ON CONFLICT(jid) DO UPDATE SET
                 latest_msg = &m.text;
             }
             sql.push_str(&format!(
-                "INSERT OR IGNORE INTO messages (id, chat_jid, sender_name, text, timestamp, from_me) VALUES ({}, {}, {}, {}, {}, {});\n",
+                "INSERT OR IGNORE INTO messages (id, chat_jid, sender_name, text, timestamp, from_me, status) VALUES ({}, {}, {}, {}, {}, {}, {});\n",
                 sql_quote(&m.id),
                 sql_quote(&m.chat_jid),
                 sql_quote(&m.sender_name),
                 sql_quote(&m.text),
                 m.timestamp,
-                if m.from_me { 1 } else { 0 }
+                if m.from_me { 1 } else { 0 },
+                m.status
             ));
         }
         sql.push_str(&format!(
