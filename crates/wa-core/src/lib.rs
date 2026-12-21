@@ -1031,7 +1031,11 @@ fn spawn_bot_session(
                             let sync_clone = (**sync).clone();
                             let dir_bg = dir.clone();
                             let tx_bg = tx.clone();
-                            let _ = tokio::task::spawn_blocking(move || {
+                            let dir_media = dir.clone();
+                            let tx_media = tx.clone();
+                            let client_media = client.clone();
+                            let jobs = tokio::task::spawn_blocking(move || -> Vec<(String, String, wa::Message)> {
+                                let mut media_jobs: Vec<(String, String, wa::Message)> = Vec::new();
                                 if let Some(hs) = sync_clone.get() {
                                     if let Ok(cache) = ChatStore::new(dir_bg) {
                                         // 1. Save pushnames to contacts table
@@ -1110,6 +1114,16 @@ fn spawn_bot_session(
                                                         .map(extract_message_text)
                                                         .unwrap_or_default();
                                                     if !id.is_empty() && !text.is_empty() {
+                                                        if let Some(m_body) = web_msg.message.as_option() {
+                                                            let bm = m_body.get_base_message();
+                                                            if bm.image_message.is_set()
+                                                                || bm.sticker_message.is_set()
+                                                                || bm.document_message.is_set()
+                                                                || bm.video_message.is_set()
+                                                            {
+                                                                media_jobs.push((jid.clone(), id.clone(), bm.clone()));
+                                                            }
+                                                        }
                                                         msgs.push(ChatMessage {
                                                             id,
                                                             chat_jid: jid.clone(),
@@ -1136,8 +1150,28 @@ fn spawn_bot_session(
                                         let _ = tx_bg.send(WaEvent::ChatsUpdated);
                                     }
                                 }
+                                media_jobs
                             })
-                            .await;
+                            .await
+                            .unwrap_or_default();
+
+                            if !jobs.is_empty() {
+                                tokio::spawn(async move {
+                                    let sem = Arc::new(tokio::sync::Semaphore::new(4));
+                                    for (cj, mid, bm) in jobs.into_iter().rev().take(150) {
+                                        let Ok(permit) = sem.clone().acquire_owned().await else {
+                                            break;
+                                        };
+                                        let c = client_media.clone();
+                                        let d = dir_media.clone();
+                                        let t = tx_media.clone();
+                                        tokio::spawn(async move {
+                                            let _p = permit;
+                                            download_base_media(&c, &d, &t, &cj, &mid, &bm).await;
+                                        });
+                                    }
+                                });
+                            }
                         }
                         _ => {}
                     }
@@ -1167,6 +1201,44 @@ fn spawn_bot_session(
             }
         }
     })
+}
+
+async fn download_base_media(
+    client: &whatsapp_rust::Client,
+    dir: &std::path::Path,
+    tx: &Sender<WaEvent>,
+    chat_jid: &str,
+    msg_id: &str,
+    base_msg: &wa::Message,
+) {
+    let (bytes_res, fname) = if let Some(img) = base_msg.image_message.as_option() {
+        (client.download(img, DownloadLimits::default()).await, format!("{msg_id}.jpg"))
+    } else if let Some(stk) = base_msg.sticker_message.as_option() {
+        (client.download(stk, DownloadLimits::default()).await, format!("{msg_id}.webp"))
+    } else if let Some(doc) = base_msg.document_message.as_option() {
+        let f = doc
+            .file_name
+            .clone()
+            .unwrap_or_else(|| format!("{msg_id}.bin"))
+            .replace('/', "_");
+        (client.download(doc, DownloadLimits::default()).await, format!("{msg_id}_{f}"))
+    } else if let Some(vid) = base_msg.video_message.as_option() {
+        (client.download(vid, DownloadLimits::default()).await, format!("{msg_id}.mp4"))
+    } else {
+        return;
+    };
+
+    if let Ok(bytes) = bytes_res {
+        if let Ok(st) = ChatStore::new(dir.to_path_buf()) {
+            let p = st.media_dir().join(fname);
+            if !p.exists() && fs::write(&p, &bytes).is_ok() {
+                let _ = st.set_message_media(msg_id, p.to_string_lossy().as_ref());
+                let _ = tx.send(WaEvent::NewMessage {
+                    chat_jid: chat_jid.to_string(),
+                });
+            }
+        }
+    }
 }
 
 fn extract_message_text(msg: &wa::Message) -> String {
