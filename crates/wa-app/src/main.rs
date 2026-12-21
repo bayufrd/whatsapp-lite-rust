@@ -1552,6 +1552,7 @@ impl eframe::App for WaLiteApp {
                                                                             }
                                                                         });
                                                                     }
+                                                                    let msg_for_menu = msg.clone();
                                                                     ui.horizontal(|ui| {
                                                                         ui.label(
                                                                             RichText::new(fmt_ts(
@@ -1573,33 +1574,52 @@ impl eframe::App for WaLiteApp {
                                                                                 Color32::from_rgb(0x0B, 0x84, 0xFF),
                                                                             );
                                                                         }
+                                                                        ui.add_space(2.0);
+                                                                        ui.scope(|ui| {
+                                                                            ui.visuals_mut().button_frame = false;
+                                                                            ui.menu_button(
+                                                                                RichText::new("▾").size(12.0).color(MUTED),
+                                                                                |ui| {
+                                                                                    if ui.button("Balas (Reply)").clicked() {
+                                                                                        self.reply_to = Some(msg_for_menu.clone());
+                                                                                        ui.close_menu();
+                                                                                    }
+                                                                                    if ui.button("Teruskan (Forward)").clicked() {
+                                                                                        self.forward_msg = Some(msg_for_menu.clone());
+                                                                                        ui.close_menu();
+                                                                                    }
+                                                                                    if ui.button("Salin Teks").clicked() {
+                                                                                        if let Ok(mut cb) = arboard::Clipboard::new() {
+                                                                                            let _ = cb.set_text(msg_for_menu.text.clone());
+                                                                                        }
+                                                                                        ui.close_menu();
+                                                                                    }
+                                                                                    if ui.button("Hapus untuk Saya").clicked() {
+                                                                                        self.controller.delete_local_message(
+                                                                                            msg_for_menu.chat_jid.clone(),
+                                                                                            msg_for_menu.id.clone(),
+                                                                                        );
+                                                                                        ui.close_menu();
+                                                                                    }
+                                                                                    if msg_for_menu.from_me && ui.button("Tarik Pesan (Unsend)").clicked() {
+                                                                                        self.controller.revoke_message(
+                                                                                            msg_for_menu.chat_jid.clone(),
+                                                                                            msg_for_menu.id.clone(),
+                                                                                        );
+                                                                                        ui.close_menu();
+                                                                                    }
+                                                                                },
+                                                                            );
+                                                                        });
                                                                     });
                                                                 },
                                                             );
                                                         })
                                                         .response;
-                                                    let msg_for_menu = msg.clone();
-                                                    let holding_this = bubble_resp.hovered()
-                                                        && ui.input(|i| i.pointer.primary_down());
-                                                    if holding_this {
-                                                        match &self.hold_start {
-                                                            Some((hid, started)) if hid == &msg_for_menu.id => {
-                                                                if started.elapsed() >= std::time::Duration::from_millis(380) {
-                                                                    self.bubble_action_msg = Some(msg_for_menu.clone());
-                                                                    self.hold_start = None;
-                                                                }
-                                                            }
-                                                            _ => {
-                                                                self.hold_start = Some((msg_for_menu.id.clone(), std::time::Instant::now()));
-                                                            }
-                                                        }
-                                                    } else if self.hold_start.as_ref().map(|(id, _)| id == &msg_for_menu.id).unwrap_or(false) {
-                                                        self.hold_start = None;
-                                                    }
                                                     if bubble_resp.hovered()
                                                         && ui.input(|i| i.pointer.secondary_clicked())
                                                     {
-                                                        self.bubble_action_msg = Some(msg_for_menu.clone());
+                                                        self.bubble_action_msg = Some(msg.clone());
                                                     }
                                                 },
                                             );
