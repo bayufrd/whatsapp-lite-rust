@@ -70,6 +70,7 @@ struct WaLiteApp {
     hold_start: Option<(String, std::time::Instant)>,
     bubble_action_msg: Option<ChatMessage>,
     media_modal_path: Option<String>,
+    media_modal_zoom: f32,
     notifications_enabled: bool,
     notify_sound_path: String,
     show_notify_settings: bool,
@@ -266,6 +267,7 @@ impl WaLiteApp {
             hold_start: None,
             bubble_action_msg: None,
             media_modal_path: None,
+            media_modal_zoom: 1.0,
             notifications_enabled,
             notify_sound_path,
             show_notify_settings: false,
@@ -1516,6 +1518,7 @@ impl eframe::App for WaLiteApp {
                                                                             .unwrap_or("File");
                                                                         if quiet_btn(ui, fname, SHEET, ACCENT, 26.0).clicked() {
                                                                             self.media_modal_path = Some(msg.media_path.clone());
+                                                                            self.media_modal_zoom = 1.0;
                                                                         }
                                                                         ui.add_space(4.0);
                                                                     }
@@ -2267,7 +2270,8 @@ impl eframe::App for WaLiteApp {
             } else {
                 None
             };
-            let max_w = (ctx.screen_rect().width() - 36.0).clamp(240.0, 420.0);
+            let max_w = (ctx.screen_rect().width() - 36.0).clamp(260.0, 680.0);
+            let max_h = (ctx.screen_rect().height() - 160.0).clamp(200.0, 520.0);
             egui::Window::new(&fname)
                 .open(&mut open)
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
@@ -2277,17 +2281,63 @@ impl eframe::App for WaLiteApp {
                 .show(ctx, |ui| {
                     ui.vertical_centered(|ui| {
                         if let Some((tid, orig_sz)) = modal_tex {
-                            let img_max = (max_w - 24.0).min(360.0);
-                            let scale = (img_max / orig_sz.x).min(img_max / orig_sz.y).min(1.0);
-                            let sz = orig_sz * scale;
-                            let (r, _) = ui.allocate_exact_size(sz, egui::Sense::hover());
-                            ui.painter().image(
-                                tid,
-                                r,
-                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                Color32::WHITE,
-                            );
-                            ui.add_space(10.0);
+                            let view_w = max_w - 20.0;
+                            let view_h = max_h;
+                            let base_scale = (view_w / orig_sz.x).min(view_h / orig_sz.y).min(1.0);
+                            let sz = orig_sz * base_scale * self.media_modal_zoom;
+                            let box_h = sz.y.clamp(120.0, view_h);
+                            egui::ScrollArea::both()
+                                .id_salt("media_modal_scroll")
+                                .max_width(view_w)
+                                .max_height(box_h)
+                                .show(ui, |ui| {
+                                    ui.centered_and_justified(|ui| {
+                                        let (r, img_resp) =
+                                            ui.allocate_exact_size(sz, egui::Sense::click());
+                                        ui.painter().image(
+                                            tid,
+                                            r,
+                                            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                            Color32::WHITE,
+                                        );
+                                        if img_resp.double_clicked() {
+                                            self.media_modal_zoom = if self.media_modal_zoom > 1.1 {
+                                                1.0
+                                            } else {
+                                                2.0
+                                            };
+                                        }
+                                        if img_resp.hovered() {
+                                            let zd = ui.input(|i| i.zoom_delta());
+                                            if (zd - 1.0).abs() > 0.001 {
+                                                self.media_modal_zoom =
+                                                    (self.media_modal_zoom * zd).clamp(0.5, 5.0);
+                                            }
+                                        }
+                                    });
+                                });
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                if quiet_btn(ui, " − ", INK, FIELD_BG, 26.0).clicked() {
+                                    self.media_modal_zoom =
+                                        (self.media_modal_zoom / 1.25).clamp(0.5, 5.0);
+                                }
+                                ui.label(
+                                    RichText::new(format!("{:.0}%", self.media_modal_zoom * 100.0))
+                                        .size(12.0)
+                                        .color(INK_2),
+                                );
+                                if quiet_btn(ui, " + ", INK, FIELD_BG, 26.0).clicked() {
+                                    self.media_modal_zoom =
+                                        (self.media_modal_zoom * 1.25).clamp(0.5, 5.0);
+                                }
+                                if (self.media_modal_zoom - 1.0).abs() > 0.01
+                                    && quiet_btn(ui, "Reset", INK, FIELD_BG, 26.0).clicked()
+                                {
+                                    self.media_modal_zoom = 1.0;
+                                }
+                            });
+                            ui.add_space(6.0);
                         } else {
                             ui.add_space(8.0);
                             ui.label(RichText::new(&fname).strong().size(14.0).color(INK));
@@ -2306,6 +2356,7 @@ impl eframe::App for WaLiteApp {
                 });
             if !open {
                 self.media_modal_path = None;
+                self.media_modal_zoom = 1.0;
             }
         }
 
