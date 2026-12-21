@@ -16,8 +16,8 @@ use wa_core::{
 const FRAME: Color32 = Color32::from_rgb(0xEE, 0xEB, 0xE3);      // Outer warm paper L-frame
 const SHEET: Color32 = Color32::from_rgb(0xFC, 0xFB, 0xF8);      // Elevated clean sheet
 const FIELD_BG: Color32 = Color32::from_rgb(0xF3, 0xF0, 0xE9);   // Quiet tone-step input/incoming
-const BUBBLE_IN: Color32 = Color32::from_rgb(0xF2, 0xEF, 0xE8);  // Incoming soft paper bubble
-const BUBBLE_OUT: Color32 = Color32::from_rgb(0xDC, 0xEF, 0xE4); // Outgoing calm sage bubble
+const BUBBLE_IN: Color32 = Color32::from_rgb(0xF5, 0xF3, 0xEE);  // Incoming soft paper bubble
+const BUBBLE_OUT: Color32 = Color32::from_rgb(0xE2, 0xF2, 0xE8); // Outgoing calm sage bubble
 const TRACK: Color32 = Color32::from_rgb(0xE4, 0xE0, 0xD6);      // Hover / subtle step
 const HAIRLINE: Color32 = Color32::from_rgb(0xDF, 0xDA, 0xCF);   // Soft 1px rule
 const ACCENT: Color32 = Color32::from_rgb(0x1E, 0x6B, 0x5A);     // Restrained deep WhatsApp teal
@@ -1201,11 +1201,15 @@ impl eframe::App for WaLiteApp {
             .frame(
                 egui::Frame::NONE
                     .fill(FRAME)
-                    .inner_margin(Margin {
-                        left: if compact { 12 } else { 4 },
-                        right: 14,
-                        top: 14,
-                        bottom: 14,
+                    .inner_margin(if compact {
+                        Margin::same(8)
+                    } else {
+                        Margin {
+                            left: 4,
+                            right: 14,
+                            top: 14,
+                            bottom: 14,
+                        }
                     }),
             )
             .show(ctx, |ui| {
@@ -1317,9 +1321,10 @@ impl eframe::App for WaLiteApp {
                             let is_group = active_chat.as_ref().map(|c| c.is_group).unwrap_or(false);
 
                             // 1. Chat Header
+                            let hdr_pad = if compact { Margin::symmetric(14, 11) } else { Margin::symmetric(20, 14) };
                             egui::Frame::NONE
                                 .fill(SHEET)
-                                .inner_margin(Margin::symmetric(20, 14))
+                                .inner_margin(hdr_pad)
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
                                         if compact {
@@ -1412,9 +1417,10 @@ impl eframe::App for WaLiteApp {
                             };
                             let msg_area_h = (ui.available_height() - composer_reserve).max(120.0);
                             let msgs_snapshot = self.messages.clone();
+                            let msg_pad = if compact { Margin::symmetric(12, 6) } else { Margin::symmetric(24, 6) };
                             egui::Frame::NONE
                                 .fill(SHEET)
-                                .inner_margin(Margin::symmetric(24, 6))
+                                .inner_margin(msg_pad)
                                 .show(ui, |ui| {
                                     let inner_h = (msg_area_h - 14.0).max(80.0);
                                     let scroll = egui::ScrollArea::vertical()
@@ -1436,8 +1442,11 @@ impl eframe::App for WaLiteApp {
                                                 );
                                             });
                                         }
-                                        let max_bubble =
-                                            (ui.available_width() * 0.66).clamp(220.0, 520.0);
+                                        let max_bubble = if compact {
+                                            (ui.available_width() * 0.78).clamp(180.0, 360.0)
+                                        } else {
+                                            (ui.available_width() * 0.66).clamp(220.0, 520.0)
+                                        };
                                         for msg in &msgs_snapshot {
                                             let media_tex = self.get_or_load_media(ctx, &msg.media_path);
                                             let is_sticker = msg.media_path.ends_with(".webp");
@@ -1466,8 +1475,8 @@ impl eframe::App for WaLiteApp {
                                                     let bubble_resp = egui::Frame::NONE
                                                         .fill(bg)
                                                         .stroke(stroke)
-                                                        .corner_radius(CornerRadius::same(12))
-                                                        .inner_margin(Margin::symmetric(13, 9))
+                                                        .corner_radius(CornerRadius::same(14))
+                                                        .inner_margin(Margin::symmetric(12, 8))
                                                         .show(ui, |ui| {
                                                             ui.set_max_width(max_bubble);
                                                             ui.with_layout(
@@ -1713,60 +1722,63 @@ impl eframe::App for WaLiteApp {
                                     });
                             }
 
+                            let comp_pad = if compact {
+                                Margin { left: 10, right: 10, top: 8, bottom: 10 }
+                            } else {
+                                Margin { left: 18, right: 18, top: 8, bottom: 12 }
+                            };
                             egui::Frame::NONE
                                 .fill(SHEET)
-                                .inner_margin(Margin {
-                                    left: 18,
-                                    right: 18,
-                                    top: 6,
-                                    bottom: 14,
-                                })
+                                .inner_margin(comp_pad)
                                 .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        if icons::icon_button(
-                                            ui,
-                                            Vec2::splat(36.0),
-                                            "Emoji & Stiker",
-                                            icons::paint_smile,
-                                        )
-                                        .clicked()
-                                        {
-                                            self.show_picker = !self.show_picker;
-                                        }
-                                        if icons::icon_button(
-                                            ui,
-                                            Vec2::splat(36.0),
-                                            "Lampirkan gambar",
-                                            icons::paint_image,
-                                        )
-                                        .clicked()
-                                        {
-                                            self.trigger_pick_image();
-                                        }
-                                        if icons::icon_button(
-                                            ui,
-                                            Vec2::splat(36.0),
-                                            "Tempel gambar dari clipboard (Cmd+Shift+V)",
-                                            icons::paint_paste,
-                                        )
-                                        .clicked()
-                                        {
-                                            self.try_paste_clipboard_image();
-                                        }
-
-                                        let box_w = (ui.available_width() - 126.0).max(80.0);
-                                        let mut enter_pressed = false;
-                                        let mut focus_resp = None;
-                                        let shift_held = ui.input(|i| i.modifiers.shift);
-                                        egui::Frame::NONE
-                                            .fill(FIELD_BG)
-                                            .corner_radius(CornerRadius::same(10))
-                                            .inner_margin(Margin::symmetric(14, 9))
-                                            .show(ui, |ui| {
+                                    let mut enter_pressed = false;
+                                    let mut focus_resp = None;
+                                    let shift_held = ui.input(|i| i.modifiers.shift);
+                                    let total_w = ui.available_width();
+                                    let text_w = (total_w - 136.0).max(90.0);
+                                    egui::Frame::NONE
+                                        .fill(FIELD_BG)
+                                        .stroke(Stroke::new(1.0_f32, HAIRLINE))
+                                        .corner_radius(CornerRadius::same(16))
+                                        .inner_margin(Margin::symmetric(8, 5))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 2.0;
+                                                if icons::icon_button(
+                                                    ui,
+                                                    Vec2::splat(28.0),
+                                                    "Emoji & Stiker",
+                                                    icons::paint_smile,
+                                                )
+                                                .clicked()
+                                                {
+                                                    self.show_picker = !self.show_picker;
+                                                }
+                                                if icons::icon_button(
+                                                    ui,
+                                                    Vec2::splat(28.0),
+                                                    "Lampirkan gambar",
+                                                    icons::paint_image,
+                                                )
+                                                .clicked()
+                                                {
+                                                    self.trigger_pick_image();
+                                                }
+                                                if icons::icon_button(
+                                                    ui,
+                                                    Vec2::splat(28.0),
+                                                    "Tempel gambar dari clipboard (Cmd+Shift+V)",
+                                                    icons::paint_paste,
+                                                )
+                                                .clicked()
+                                                {
+                                                    self.try_paste_clipboard_image();
+                                                }
+                                                ui.add_space(4.0);
                                                 let hint = if self.pending_image.is_some() {
-                                                    "Tambah caption gambar… (Enter kirim, Shift+Enter baris baru)"
+                                                    "Tambah caption…"
                                                 } else {
-                                                    "Tulis pesan atau Cmd+V gambar… (Enter kirim, Shift+Enter baris baru)"
+                                                    "Tulis pesan…"
                                                 };
                                                 egui::ScrollArea::vertical()
                                                     .id_salt("composer_scroll")
@@ -1780,37 +1792,37 @@ impl eframe::App for WaLiteApp {
                                                             .font(egui::FontId::proportional(13.5))
                                                             .hint_text(hint)
                                                             .desired_rows(1)
-                                                            .desired_width(box_w - 28.0),
+                                                            .desired_width(text_w),
                                                         );
                                                         enter_pressed = !shift_held
                                                             && (resp.lost_focus() || resp.has_focus())
                                                             && ui.input(|i| i.key_pressed(egui::Key::Enter));
                                                         focus_resp = Some(resp);
                                                     });
-                                            });
 
-                                        let (sb_rect, sb_resp) = ui.allocate_exact_size(
-                                            Vec2::splat(36.0),
-                                            egui::Sense::click(),
-                                        );
-                                        let sb_bg = if sb_resp.hovered() {
-                                            Color32::from_rgb(0x16, 0x56, 0x48)
-                                        } else {
-                                            ACCENT
-                                        };
-                                        ui.painter().circle_filled(sb_rect.center(), 18.0, sb_bg);
-                                        icons::paint_send(
-                                            ui.painter(),
-                                            sb_rect.shrink(7.0),
-                                            SHEET,
-                                        );
-                                        if sb_resp.clicked() || enter_pressed {
-                                            self.send_current_message();
-                                            if let Some(r) = focus_resp {
-                                                r.request_focus();
-                                            }
-                                        }
-                                    });
+                                                let (sb_rect, sb_resp) = ui.allocate_exact_size(
+                                                    Vec2::splat(30.0),
+                                                    egui::Sense::click(),
+                                                );
+                                                let sb_bg = if sb_resp.hovered() {
+                                                    Color32::from_rgb(0x16, 0x56, 0x48)
+                                                } else {
+                                                    ACCENT
+                                                };
+                                                ui.painter().circle_filled(sb_rect.center(), 15.0, sb_bg);
+                                                icons::paint_send(
+                                                    ui.painter(),
+                                                    sb_rect.shrink(6.0),
+                                                    SHEET,
+                                                );
+                                                if sb_resp.clicked() || enter_pressed {
+                                                    self.send_current_message();
+                                                    if let Some(r) = focus_resp {
+                                                        r.request_focus();
+                                                    }
+                                                }
+                                            });
+                                        });
                                 });
                         } else {
                             ui.centered_and_justified(|ui| {
@@ -2354,7 +2366,7 @@ fn load_app_icon() -> egui::IconData {
         viewport: egui::ViewportBuilder::default()
             .with_title("wa-lite-rs")
             .with_icon(load_app_icon())
-            .with_inner_size([440.0, 740.0])
+            .with_inner_size([480.0, 760.0])
             .with_min_inner_size([360.0, 480.0]),
         ..Default::default()
     };
