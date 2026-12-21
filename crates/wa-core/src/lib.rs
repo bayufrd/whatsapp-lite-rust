@@ -18,6 +18,7 @@ use waproto::protobuf::MessageField;
 use waproto::whatsapp as wa;
 use whatsapp_rust::bot::EventDelivery;
 use whatsapp_rust::download::DownloadLimits;
+use whatsapp_rust::http::UreqHttpClient;
 use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::{
@@ -629,8 +630,14 @@ fn spawn_bot_session(
         let dir_all = data_dir.clone();
         let c_tx = client_tx.clone();
 
+        let http_agent: ureq::Agent = ureq::Agent::config_builder()
+            .ip_family(ureq::config::IpFamily::Ipv4Only)
+            .tls_config(UreqHttpClient::tls_config_builder().build())
+            .build()
+            .into();
         let mut builder = Bot::builder()
             .with_backend(store)
+            .with_http_client(UreqHttpClient::with_agent(http_agent))
             .with_event_delivery(EventDelivery::Ordered { capacity: 16384 })
             .on_qr_code(move |code, _timeout| {
                 let tx = ev_qr.clone();
