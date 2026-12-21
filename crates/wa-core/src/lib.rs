@@ -809,11 +809,15 @@ fn spawn_bot_session(
                         Event::Messages(batch) => {
                             if let Ok(cache) = ChatStore::new(dir.clone()) {
                                 for m in batch.messages.iter() {
-                                    let text = extract_message_text(&m.message);
+                                    let raw_chat_jid = m.info.source.chat.to_string();
+                                    if raw_chat_jid == "status@broadcast" {
+                                        continue;
+                                    }
+                                    let base_msg = m.message.get_base_message();
+                                    let text = extract_message_text(base_msg);
                                     if text.is_empty() {
                                         continue;
                                     }
-                                    let raw_chat_jid = m.info.source.chat.to_string();
                                     let chat_jid = cache.canonical_chat_jid(&raw_chat_jid);
                                     let sender_name = if m.info.source.is_from_me {
                                         "Saya".to_string()
@@ -856,8 +860,8 @@ fn spawn_bot_session(
                                         });
                                     }
 
-                                    // Async download incoming image or sticker
-                                    if let Some(img) = m.message.image_message.as_option().cloned() {
+                                    // Async download incoming image, sticker, document, video, or audio (unwrapping ephemeral/device-sent)
+                                    if let Some(img) = base_msg.image_message.as_option().cloned() {
                                         let c = client.clone();
                                         let d = dir.clone();
                                         let t = tx.clone();
@@ -874,7 +878,7 @@ fn spawn_bot_session(
                                                 }
                                             }
                                         });
-                                    } else if let Some(stk) = m.message.sticker_message.as_option().cloned() {
+                                    } else if let Some(stk) = base_msg.sticker_message.as_option().cloned() {
                                         let c = client.clone();
                                         let d = dir.clone();
                                         let t = tx.clone();
@@ -891,7 +895,7 @@ fn spawn_bot_session(
                                                 }
                                             }
                                         });
-                                    } else if let Some(doc) = m.message.document_message.as_option().cloned() {
+                                    } else if let Some(doc) = base_msg.document_message.as_option().cloned() {
                                         let c = client.clone();
                                         let d = dir.clone();
                                         let t = tx.clone();
@@ -913,7 +917,7 @@ fn spawn_bot_session(
                                                 }
                                             }
                                         });
-                                    } else if let Some(vid) = m.message.video_message.as_option().cloned() {
+                                    } else if let Some(vid) = base_msg.video_message.as_option().cloned() {
                                         let c = client.clone();
                                         let d = dir.clone();
                                         let t = tx.clone();
@@ -930,7 +934,7 @@ fn spawn_bot_session(
                                                 }
                                             }
                                         });
-                                    } else if let Some(aud) = m.message.audio_message.as_option().cloned() {
+                                    } else if let Some(aud) = base_msg.audio_message.as_option().cloned() {
                                         let c = client.clone();
                                         let d = dir.clone();
                                         let t = tx.clone();
@@ -1166,10 +1170,14 @@ fn spawn_bot_session(
 }
 
 fn extract_message_text(msg: &wa::Message) -> String {
+    let msg = msg.get_base_message();
     if let Some(t) = msg.text_content() {
         return t.to_string();
     }
-    if msg.image_message.is_set() {
+    if let Some(img) = msg.image_message.as_option() {
+        if let Some(cap) = img.caption.as_deref().filter(|s| !s.trim().is_empty()) {
+            return format!("[Gambar] {cap}");
+        }
         return "[Gambar]".to_string();
     }
     if let Some(vid) = msg.video_message.as_option() {
