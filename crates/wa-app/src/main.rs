@@ -1574,13 +1574,14 @@ impl eframe::App for WaLiteApp {
                                                                 },
                                                             );
                                                         })
-                                                        .response
-                                                        .interact(egui::Sense::click());
+                                                        .response;
                                                     let msg_for_menu = msg.clone();
-                                                    if bubble_resp.is_pointer_button_down_on() {
+                                                    let holding_this = bubble_resp.hovered()
+                                                        && ui.input(|i| i.pointer.primary_down());
+                                                    if holding_this {
                                                         match &self.hold_start {
                                                             Some((hid, started)) if hid == &msg_for_menu.id => {
-                                                                if started.elapsed() >= std::time::Duration::from_millis(320) {
+                                                                if started.elapsed() >= std::time::Duration::from_millis(380) {
                                                                     self.bubble_action_msg = Some(msg_for_menu.clone());
                                                                     self.hold_start = None;
                                                                 }
